@@ -14,7 +14,9 @@
   />
 
   <style>
-    pre#logContent { white-space: pre-wrap; }
+    #resultList { max-height: 60vh; overflow-y: auto; }
+    .status-badge { min-width: 6.5rem; }
+    .min-w-0 { min-width: 0; }
   </style>
 </head>
 <body class="bg-light">
@@ -33,10 +35,15 @@
 
   <!-- Main -->
   <main class="container my-4">
+    <div class="alert alert-danger alert-dismissible d-none" id="pageAlert" role="alert">
+      <span id="pageAlertText"></span>
+      <button type="button" class="btn-close" aria-label="Close" onclick="hidePageAlert()"></button>
+    </div>
+
     <div class="row g-4">
       <!-- Single Song(s) -->
       <div class="col-12 col-lg-6">
-        <div class="card shadow-sm">
+        <div class="card shadow-sm h-100">
           <div class="card-header">
             <h5 class="mb-0">Download Single Song(s)</h5>
           </div>
@@ -47,16 +54,28 @@
               <div class="form-text">Paste multiple titles — one per line — to download in batch.</div>
             </div>
 
-            <div class="mb-3">
-              <label for="maxFilesize" class="form-label">Max file size</label>
-              <div class="input-group">
-                <input type="number" class="form-control" id="maxFilesize" value="20" min="1" />
-                <span class="input-group-text">MB</span>
+            <div class="row g-2 mb-3">
+              <div class="col-6">
+                <label for="maxFilesize" class="form-label">Max file size</label>
+                <div class="input-group">
+                  <input type="number" class="form-control" id="maxFilesize" value="20" min="1" />
+                  <span class="input-group-text">MB</span>
+                </div>
+              </div>
+              <div class="col-6">
+                <label for="retriesSongs" class="form-label">Retries per song</label>
+                <input type="number" class="form-control" id="retriesSongs" value="3" min="0" max="10" />
               </div>
             </div>
 
+            <div class="form-check mb-3">
+              <input class="form-check-input" type="checkbox" id="hqSongs" />
+              <label class="form-check-label" for="hqSongs">High quality MP3</label>
+              <div class="form-text">About 245 kbps instead of 128 kbps. Files are about twice as big.</div>
+            </div>
+
             <div class="d-grid">
-              <button class="btn btn-primary" id="downloadSongBtn">
+              <button class="btn btn-primary download-btn" id="downloadSongBtn">
                 Download Song(s)
               </button>
             </div>
@@ -66,7 +85,7 @@
 
       <!-- Playlist -->
       <div class="col-12 col-lg-6">
-        <div class="card shadow-sm">
+        <div class="card shadow-sm h-100">
           <div class="card-header">
             <h5 class="mb-0">Download Spotify Playlist</h5>
           </div>
@@ -74,59 +93,87 @@
             <div class="mb-3 form-floating">
               <input type="text" class="form-control" id="playlistInput" placeholder="Enter playlist ID" />
               <label for="playlistInput">Playlist ID</label>
-              <div class="form-text">Provide a public Spotify playlist ID (or URL).</div>
+              <div class="form-text">Provide a Spotify playlist ID (or URL). Songs already in the playlist's folder are skipped.</div>
             </div>
 
-            <div class="mb-3">
-              <label for="maxFilesizePlaylist" class="form-label">Max file size</label>
-              <div class="input-group">
-                <input type="number" class="form-control" id="maxFilesizePlaylist" value="20" min="1" />
-                <span class="input-group-text">MB</span>
+            <div class="row g-2 mb-3">
+              <div class="col-6">
+                <label for="maxFilesizePlaylist" class="form-label">Max file size</label>
+                <div class="input-group">
+                  <input type="number" class="form-control" id="maxFilesizePlaylist" value="20" min="1" />
+                  <span class="input-group-text">MB</span>
+                </div>
+              </div>
+              <div class="col-6">
+                <label for="retriesPlaylist" class="form-label">Retries per song</label>
+                <input type="number" class="form-control" id="retriesPlaylist" value="3" min="0" max="10" />
               </div>
             </div>
 
+            <div class="form-check mb-3">
+              <input class="form-check-input" type="checkbox" id="hqPlaylist" />
+              <label class="form-check-label" for="hqPlaylist">High quality MP3</label>
+              <div class="form-text">About 245 kbps instead of 128 kbps. Files are about twice as big. Songs already in the folder are kept as they are.</div>
+            </div>
+
             <div class="d-grid">
-              <button class="btn btn-success" id="downloadPlaylistBtn">
+              <button class="btn btn-success download-btn" id="downloadPlaylistBtn">
                 Download Spotify Playlist
               </button>
             </div>
           </div>
         </div>
       </div>
+    </div>
 
+    <!-- Live progress -->
+    <div class="card shadow-sm mt-4 d-none" id="progressCard">
+      <div class="card-header d-flex align-items-center gap-2 flex-wrap">
+        <h5 class="mb-0 me-auto text-truncate" id="progressTitle">Download</h5>
+        <span class="small text-muted" id="progressElapsed"></span>
+        <span class="badge rounded-pill" id="progressState"></span>
+      </div>
+      <div class="card-body">
+        <div class="small text-muted" id="progressFolder"></div>
+        <div class="small text-muted mb-3" id="progressHint"></div>
+
+        <div class="alert alert-danger d-none" id="progressError" role="alert"></div>
+        <div class="alert alert-warning d-none" id="progressNotice" role="status"></div>
+
+        <div class="d-flex justify-content-between small mb-1">
+          <span id="progressLabel"></span>
+          <span class="fw-semibold" id="progressPercent"></span>
+        </div>
+        <div class="progress-stacked mb-3" style="height: 1.25rem">
+          <div class="progress" role="progressbar" aria-label="Downloaded" id="barOk" style="width: 0%">
+            <div class="progress-bar bg-success"></div>
+          </div>
+          <div class="progress" role="progressbar" aria-label="Problems" id="barBad" style="width: 0%">
+            <div class="progress-bar bg-danger"></div>
+          </div>
+          <div class="progress" role="progressbar" aria-label="Loading" id="barPending" style="width: 0%">
+            <div class="progress-bar bg-secondary progress-bar-striped progress-bar-animated"></div>
+          </div>
+        </div>
+
+        <div class="alert d-none" id="progressDone" role="status"></div>
+
+        <div class="d-flex flex-wrap gap-2 mb-2" id="filterButtons">
+          <button type="button" class="btn btn-sm btn-outline-secondary active" data-filter="all">
+            All <span class="badge text-bg-secondary" id="countAll">0</span>
+          </button>
+          <button type="button" class="btn btn-sm btn-outline-success" data-filter="ok">
+            Downloaded <span class="badge text-bg-success" id="countOk">0</span>
+          </button>
+          <button type="button" class="btn btn-sm btn-outline-danger" data-filter="problems">
+            Problems <span class="badge text-bg-danger" id="countBad">0</span>
+          </button>
+        </div>
+
+        <div class="list-group border rounded" id="resultList"></div>
+      </div>
     </div>
   </main>
-
-  <!-- Downloading Modal (acts as overlay/spinner) -->
-  <div class="modal fade" id="downloadingModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static" data-bs-keyboard="false">
-    <div class="modal-dialog modal-dialog-centered">
-      <div class="modal-content border-0 shadow">
-        <div class="modal-body text-center py-5">
-          <div class="spinner-border mb-3" role="status" aria-hidden="true"></div>
-          <h5 class="mb-0">Downloading…</h5>
-          <small class="text-muted">Please keep this tab open.</small>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Log Modal -->
-  <div class="modal fade" id="logModal" tabindex="-1" aria-labelledby="logModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-lg modal-dialog-scrollable">
-      <div class="modal-content">
-        <div class="modal-header">
-          <h5 class="modal-title" id="logModalLabel">Download Log</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-        </div>
-        <div class="modal-body">
-          <pre id="logContent" class="mb-0"></pre>
-        </div>
-        <div class="modal-footer">
-          <button class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
-        </div>
-      </div>
-    </div>
-  </div>
 
   <!-- Bootstrap JS (with Popper) -->
   <script
@@ -136,61 +183,237 @@
   ></script>
 
   <script>
-    // Confirmation alert when leaving the page
-    window.onbeforeunload = function() {
-      return "Are you sure you want to leave? Your download may be in progress.";
+    const STATUS = {
+      "downloaded": { label: "Downloaded", css: "text-bg-success" },
+      "too large":  { label: "Too large",  css: "text-bg-warning" },
+      "not found":  { label: "Not found",  css: "text-bg-secondary" },
+      "failed":     { label: "Failed",     css: "text-bg-danger" },
     };
 
-    // Bootstrap modals
-    const downloadingModalEl = document.getElementById("downloadingModal");
-    const logModalEl = document.getElementById("logModal");
+    const $ = id => document.getElementById(id);
+    let pollTimer = null;
+    let filter = "all";
+    let lastListKey = "";
 
-    const downloadingModal = new bootstrap.Modal(downloadingModalEl);
-    const logModal = new bootstrap.Modal(logModalEl);
-
-    function showModal(logText) {
-      document.getElementById("logContent").textContent = logText || "";
-      logModal.show();
+    function escapeHtml(text) {
+      return String(text ?? "").replace(/[&<>"']/g, c => (
+        { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
+      ));
     }
 
-    function showOverlay() { downloadingModal.show(); }
-    function hideOverlay() { downloadingModal.hide(); }
+    function formatDuration(seconds) {
+      const m = Math.floor(seconds / 60), s = seconds % 60;
+      return m ? `${m}m ${s}s` : `${s}s`;
+    }
 
-    function downloadItem(mode, query, maxFilesize) {
-      showOverlay();
-      fetch("/download_item", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: mode, query: query, maxfilesize: maxFilesize })
-      })
-      .then(res => res.json())
-      .then(data => {
-        hideOverlay();
-        showModal(data && data.log ? data.log : "No log returned.");
-      })
-      .catch(error => {
-        hideOverlay();
-        showModal("Error: " + error);
+    function showPageAlert(text) {
+      $("pageAlertText").textContent = text;
+      $("pageAlert").classList.remove("d-none");
+    }
+    function hidePageAlert() { $("pageAlert").classList.add("d-none"); }
+
+    function setBusy(busy) {
+      document.querySelectorAll(".download-btn").forEach(btn => { btn.disabled = busy; });
+    }
+
+    function setBar(id, fraction) {
+      const pct = Math.max(0, Math.min(100, fraction * 100));
+      $(id).style.width = pct + "%";
+      $(id).setAttribute("aria-valuenow", Math.round(pct));
+    }
+
+    function renderList(results) {
+      const shown = results
+        .filter(r => filter === "all"
+          || (filter === "ok" && r.status === "downloaded")
+          || (filter === "problems" && r.status !== "downloaded"))
+        .reverse(); // newest first
+
+      if (!shown.length) {
+        const empty = results.length ? "Nothing here." : "Waiting for the first song to finish…";
+        $("resultList").innerHTML = `<div class="list-group-item text-muted small">${empty}</div>`;
+        return;
+      }
+
+      $("resultList").innerHTML = shown.map(r => {
+        const status = STATUS[r.status] || { label: r.status, css: "text-bg-light" };
+        const link = /^https:\/\/(www\.)?youtube\.com\//.test(r.link || "")
+          ? `<a href="${escapeHtml(r.link)}" target="_blank" rel="noopener">YouTube ↗</a>` : "";
+        return `
+          <div class="list-group-item d-flex gap-3 align-items-start">
+            <span class="badge status-badge mt-1 ${status.css}">${escapeHtml(status.label)}</span>
+            <div class="flex-grow-1 min-w-0">
+              <div class="fw-semibold text-break">${escapeHtml(r.song)}</div>
+              <div class="small text-muted text-break">${escapeHtml(r.detail)}</div>
+            </div>
+            <div class="text-end small text-nowrap">
+              <div class="text-muted">${escapeHtml((r.time || "").slice(11))}</div>
+              ${link}
+            </div>
+          </div>`;
+      }).join("");
+    }
+
+    function render(d) {
+      if (!d || d.state === "idle") return;
+      $("progressCard").classList.remove("d-none");
+
+      const running = d.state === "running";
+      const results = d.results || [];
+      const ok = results.filter(r => r.status === "downloaded").length;
+      const bad = results.length - ok;
+      const done = results.length;
+      const total = d.total;
+
+      // Header
+      $("progressTitle").textContent = d.title || (running && total == null ? "Starting…" : "Songs");
+      $("progressElapsed").textContent = formatDuration(d.elapsed || 0);
+      const state = $("progressState");
+      if (running && d.notice) {
+        state.className = "badge rounded-pill text-bg-warning";
+        state.textContent = "Paused";
+      } else if (running) {
+        state.className = "badge rounded-pill text-bg-primary";
+        state.innerHTML = '<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Downloading';
+      } else if (d.error) {
+        state.className = "badge rounded-pill text-bg-danger";
+        state.textContent = "Stopped";
+      } else {
+        state.className = "badge rounded-pill text-bg-success";
+        state.textContent = "Finished";
+      }
+
+      let folderText = d.folder ? `Saving to ${d.folder}` : "";
+      if (d.skipped) folderText += ` · ${d.skipped} already there (skipped)`;
+      $("progressFolder").textContent = folderText;
+      $("progressHint").textContent = running
+        ? "You can close this tab. The download keeps running, and you'll see it here when you come back."
+        : "";
+
+      // Error from main.py (e.g. Spotify login or playlist problems)
+      $("progressError").classList.toggle("d-none", !d.error);
+      $("progressError").textContent = d.error || "";
+
+      // Downloads paused because YouTube is blocking requests
+      $("progressNotice").classList.toggle("d-none", !d.notice);
+      $("progressNotice").textContent = d.notice || "";
+
+      // Progress bar: green = downloaded, red = problems, grey = still loading the list
+      if (total === null || total === undefined) {
+        $("progressLabel").textContent = running ? "Getting the song list…" : "";
+        $("progressPercent").textContent = "";
+        setBar("barOk", 0); setBar("barBad", 0); setBar("barPending", running ? 1 : 0);
+      } else {
+        $("progressLabel").textContent = total
+          ? `${done} of ${total} done` + (running ? ` · ${Math.max(0, total - done)} left` : "")
+          : "Nothing to download";
+        $("progressPercent").textContent = total ? Math.round(done / total * 100) + "%" : "";
+        setBar("barOk", total ? ok / total : 0);
+        setBar("barBad", total ? bad / total : 0);
+        setBar("barPending", 0);
+      }
+      $("barOk").querySelector(".progress-bar").classList.toggle("progress-bar-striped", running);
+      $("barOk").querySelector(".progress-bar").classList.toggle("progress-bar-animated", running);
+
+      // Final summary
+      const doneBox = $("progressDone");
+      if (running || d.error) {
+        doneBox.className = "alert d-none";
+      } else {
+        const took = `Finished in ${formatDuration(d.elapsed || 0)}`;
+        if (!total) {
+          doneBox.className = "alert alert-success";
+          doneBox.textContent = d.skipped
+            ? `${took}. Nothing new: all ${d.skipped} songs are already in the folder.`
+            : `${took}. Nothing to download.`;
+        } else if (!bad) {
+          doneBox.className = "alert alert-success";
+          doneBox.textContent = `${took}. All ${ok} songs downloaded.`;
+        } else {
+          doneBox.className = "alert alert-warning";
+          doneBox.textContent = `${took}: ${ok} downloaded, ${bad} didn't.`
+            + (d.title ? " Run the playlist again to retry only the missing songs." : "");
+        }
+      }
+
+      // Counters + list (only rebuilt when something changed, so text stays selectable)
+      $("countAll").textContent = done;
+      $("countOk").textContent = ok;
+      $("countBad").textContent = bad;
+      const listKey = `${done}|${filter}|${d.state}`;
+      if (listKey !== lastListKey) {
+        lastListKey = listKey;
+        renderList(results);
+      }
+    }
+
+    async function poll() {
+      clearTimeout(pollTimer);
+      try {
+        const res = await fetch("/progress", { cache: "no-store" });
+        const data = await res.json();
+        render(data);
+        const running = data.state === "running";
+        setBusy(running);
+        if (running) pollTimer = setTimeout(poll, 1000);
+      } catch (e) {
+        pollTimer = setTimeout(poll, 3000); // server restarting? try again
+      }
+    }
+
+    async function downloadItem(mode, query, maxFilesize, retries, highQuality) {
+      hidePageAlert();
+      setBusy(true);
+      try {
+        const res = await fetch("/download_item", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: mode, query: query, maxfilesize: maxFilesize, retries: retries, highquality: highQuality })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showPageAlert(data.error || `Error ${res.status}`);
+          poll(); // e.g. a download is already running: show it
+          return;
+        }
+        filter = "all";
+        lastListKey = "";
+        document.querySelectorAll("#filterButtons button").forEach(b =>
+          b.classList.toggle("active", b.dataset.filter === "all"));
+        poll();
+        $("progressCard").scrollIntoView({ behavior: "smooth", block: "start" });
+      } catch (error) {
+        setBusy(false);
+        showPageAlert("Error: " + error);
+      }
+    }
+
+    document.querySelectorAll("#filterButtons button").forEach(button => {
+      button.addEventListener("click", () => {
+        filter = button.dataset.filter;
+        document.querySelectorAll("#filterButtons button").forEach(b => b.classList.toggle("active", b === button));
+        poll();
       });
-    }
+    });
 
-    document.getElementById("downloadSongBtn").addEventListener("click", function() {
-      const song = document.getElementById("songInput").value;
-      const maxFilesize = document.getElementById("maxFilesize").value;
+    $("downloadSongBtn").addEventListener("click", function() {
+      const song = $("songInput").value;
       if (!song.trim()) {
         return alert("Please enter at least one song name");
       }
-      downloadItem("song", song, maxFilesize);
+      downloadItem("song", song, $("maxFilesize").value, $("retriesSongs").value, $("hqSongs").checked);
     });
 
-    document.getElementById("downloadPlaylistBtn").addEventListener("click", function() {
-      const playlist = document.getElementById("playlistInput").value;
-      const maxFilesize = document.getElementById("maxFilesizePlaylist").value;
+    $("downloadPlaylistBtn").addEventListener("click", function() {
+      const playlist = $("playlistInput").value;
       if (!playlist.trim()) {
         return alert("Please enter a playlist ID");
       }
-      downloadItem("playlist", playlist, maxFilesize);
+      downloadItem("playlist", playlist, $("maxFilesizePlaylist").value, $("retriesPlaylist").value, $("hqPlaylist").checked);
     });
+
+    // Show a download that's running (or just finished) when the page is opened
+    poll();
   </script>
 </body>
 </html>

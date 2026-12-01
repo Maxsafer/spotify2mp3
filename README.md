@@ -4,12 +4,13 @@ Download Spotify playlists as .mp3 from YouTube.
 <h3> Dependencies </h3>
 <ul>- Python3: https://www.python.org/downloads </ul>
 <ul>- Ffmpeg: https://www.ffmpeg.org/download.html </ul>
+<ul>- Deno (https://deno.com) or Node.js 22+: yt-dlp uses it to solve YouTube's JavaScript challenges </ul>
 <ul>- A Spotify application token must be created and provided in order to run: https://developer.spotify.com/dashboard </ul>
 
 <h3> pip dependencies </h3>
-<ul>- youtube-search </ul>
 <ul>- joblib </ul>
 <ul>- yt-dlp </ul>
+<ul>- yt-dlp-ejs </ul>
 <ul>- requests </ul>
 <ul>- flask </ul>
 
@@ -36,6 +37,14 @@ pip install -r requirements.txt
 python main.py --playlist 2JOHUWecmpONy8NBQk7alx --folder ./songs/ --maxfilesize 10
 ```
 
+Songs are saved to a subfolder named after the playlist (e.g. `./songs/My Playlist/Artist - Song.mp3`). Running the same playlist again only downloads the songs that aren't in that folder yet.
+
+Each song is matched to the official audio on YouTube Music when its title and length match the Spotify track; otherwise the regular YouTube search is used. A video more than 60 seconds off from the Spotify length is never used, and smaller differences are noted in the log.
+
+A song that fails is retried up to 3 times; change it with `--retries N` (`--retries 0` disables retries).
+
+MP3s are saved at 128 kbps by default. Add `--highquality` (or tick "High quality MP3" in the web UI) for ~245 kbps VBR, which keeps the full range of YouTube's audio; files are about twice as big. Songs already in the folder are not re-downloaded, so delete them first to upgrade them. Every result is written to `songsLog.csv` in the `--folder` (columns: `time, status, song, detail, link`).
+
 - Download songs by name:
 
 ```
@@ -52,8 +61,22 @@ flask run
 ```
 <img width="1316" height="487" alt="image" src="https://github.com/user-attachments/assets/2d5d81ed-a5fc-416a-85db-a8ae4db31ef7" />
 
+Progress is shown live while downloading. The download keeps running if you close the tab; reopen the page to see it.
+
 ------------------
-<h3> 4. Possibole errors </h3>
+<h3> 4. Possible errors </h3>
+<h4> YouTube asked to sign in (bot check) </h4>
+
+YouTube limits how many videos one connection can request, and blocks it for a while ("Sign in to confirm you're not a bot") when there are too many in a short time. When that happens every download pauses for a minute and one song tries again: if it gets through, the download continues; if not, it stops. Then wait about an hour and run it again (songs already downloaded are skipped). Songs are downloaded 8 at a time; `--parallel N` changes that, and a lower number makes the block less likely.
+
 <h4> 403: Forbidden </h4>
 
-If after installing all updated dependencies you get this error, try to uncomment [two lines](https://github.com/Maxsafer/spotify2mp3/blob/master/main.py#L91). The YouTube client will be spoofed.
+Retries alternate between YouTube's android client and yt-dlp's default clients, which works around most 403 errors. If they keep happening, update yt-dlp first, since YouTube changes often:
+
+```
+pip install -U yt-dlp yt-dlp-ejs
+```
+
+<h4> Too large </h4>
+
+The android client only offers a video version of some songs, which can be bigger than the max file size. Raise the limit (`--maxfilesize` or the field in the web UI) and run the playlist again.
