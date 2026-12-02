@@ -1,5 +1,6 @@
 joblib
 yt-dlp
 yt-dlp-ejs
+ytmusicapi
 requests
 flask

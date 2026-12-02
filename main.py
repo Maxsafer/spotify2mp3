@@ -12,6 +12,11 @@ import urllib.parse
 from joblib import Parallel, delayed
 from customSecrets import getSecret
 from yt_dlp import YoutubeDL
+try:
+    # YouTube Music search with title, artists and length in one request
+    from ytmusicapi import YTMusic
+except ImportError:
+    YTMusic = None  # falls back to yt-dlp's YouTube Music search (titles only)
 # from pytube import YouTube
 import requests
 from requests import post
@@ -54,7 +59,8 @@ def is_blocked(message):
     # "Sign in to confirm you're not a bot" or YouTube's rate limit message
     # (not "Sign in to confirm your age", which is an age-restricted video)
     message = message.lower()
-    return "not a bot" in message or "rate-limited" in message or "try again later" in message
+    return ("not a bot" in message or "rate-limited" in message or "try again later" in message
+            or "too many requests" in message)  # HTTP 429
 
 LOG_COLUMNS = ["time", "status", "song", "detail", "link"]
 _log_lock = threading.Lock()
@@ -127,6 +133,7 @@ def song_list(songDict):
     # Returns one dict per track:
     #   song:     name shown in the log
     #   title:    the song name alone (to check YouTube Music results)
+    #   artists:  the artist names (to check YouTube Music results)
     #   queries:  YouTube searches to try, in order
     #   fileName: output file name without extension
     #   duration: track length in seconds (used to pick the right video)
@@ -145,6 +152,7 @@ def song_list(songDict):
         songs.append({
             "song": f"{', '.join(songArtists)} - {songName}".strip(" -"),
             "title": songName,
+            "artists": songArtists,
             "queries": list(dict.fromkeys(q for q in queries if q)),
             "fileName": safe_name(f"{', '.join(songArtists)} - {songName}"),
             "duration": durationMs / 1000 if durationMs else None,
@@ -182,6 +190,41 @@ def search_youtube_music(query, count=5):
     with YoutubeDL(opts) as ydl:
         result = ydl.extract_info(url, download=False)
     return [entry for entry in (result or {}).get('entries') or [] if entry.get('id')][:count]
+
+_ytmusic_clients = threading.local()  # one ytmusicapi client per download thread
+
+def search_music(query, count=5):
+    """YouTube Music "songs" search. Returns [{id, title, artists, duration}].
+    With ytmusicapi, one request gives title, artists and length. If ytmusicapi isn't
+    installed or fails, falls back to yt-dlp's search, whose results only have titles
+    (artists and duration are None then)."""
+    if YTMusic is not None:
+        try:
+            if not hasattr(_ytmusic_clients, "client"):
+                _ytmusic_clients.client = YTMusic()
+            results = _ytmusic_clients.client.search(query, filter="songs", limit=count)
+            return [{"id": r["videoId"],
+                     "title": r.get("title"),
+                     "artists": [a.get("name") for a in r.get("artists") or [] if a.get("name")],
+                     "duration": r.get("duration_seconds")}
+                    for r in results if r.get("videoId")][:count]
+        except Exception as e:
+            if is_blocked(str(e)):
+                raise
+    return [{"id": e["id"], "title": e.get("title"), "artists": None, "duration": None}
+            for e in search_youtube_music(query, count)]
+
+def normalize_name(text):
+    # Letters and digits only: "Gentlemen's Club" -> "gentlemensclub", "Client_03" -> "client03"
+    return re.sub(r"[\W_]+", "", (text or "").lower())
+
+def same_artist(trackArtists, resultArtists):
+    # True when the result shares at least one artist with the Spotify track.
+    # Unknown artists on either side can't be checked, so they don't count against it.
+    if not trackArtists or not resultArtists:
+        return True
+    names = {normalize_name(a) for a in trackArtists} - {""}
+    return any(normalize_name(a) in names for a in resultArtists)
 
 def normalize_title(text):
     # Lowercase words only; punctuation and underscores count as spaces
@@ -239,7 +282,7 @@ def find_video(track):
             entries = search_youtube(query)
             if entries:
                 return watch_url(entries[0]['id']), ""
-        musicEntries = search_youtube_music(queries[-1])
+        musicEntries = search_music(queries[-1])
         if musicEntries:
             return watch_url(musicEntries[0]['id']), ""
         return None, "No video in the YouTube search results"
@@ -248,24 +291,32 @@ def find_video(track):
 
     # 1) YouTube Music: official audio uploads, and not hidden behind YouTube's
     #    "Confirm your age" check (which blocks anonymous searches for names like
-    #    "Gentlemens Club"). Its results have no length, so: match the title (exact
-    #    first, then without extras like "(feat. ...)"), then look up the length.
+    #    "Gentlemens Club"). Match the title (exact first, then without extras like
+    #    "(feat. ...)") and the artist, then the length. ytmusicapi gives the length in
+    #    the search results; without it, the length is looked up (one request per video).
     try:
-        musicEntries = search_youtube_music(queries[-1])
+        musicEntries = search_music(queries[-1])
     except Exception as e:
         if is_blocked(str(e)):
             raise
         musicEntries = []
+    musicEntries = [entry for entry in musicEntries if same_artist(track.get("artists"), entry.get("artists"))]
     exact = [entry for entry in musicEntries if same_title(title, entry.get('title'))]
     loose = [entry for entry in musicEntries
              if entry not in exact and same_core_title(title, entry.get('title'))]
-    for entry in (exact + loose)[:MAX_LENGTH_CHECKS]:
-        try:
-            length = video_length(entry['id'])
-        except Exception as e:
-            if is_blocked(str(e)):
-                raise
-            continue
+    lookups = 0
+    for entry in exact + loose:
+        length = entry.get("duration")
+        if not length:
+            if lookups >= MAX_LENGTH_CHECKS:
+                continue
+            lookups += 1
+            try:
+                length = video_length(entry['id'])
+            except Exception as e:
+                if is_blocked(str(e)):
+                    raise
+                continue
         if length:
             if abs(length - duration) <= DURATION_TOLERANCE:
                 return watch_url(entry['id']), ""
@@ -357,7 +408,8 @@ def describe_error(message):
         return "YouTube refused the download (403 Forbidden)"
     if "not a bot" in message.lower():
         return "YouTube asked to sign in (bot check)"
-    if "rate-limited" in message or "try again later" in message.lower():
+    if ("rate-limited" in message or "try again later" in message.lower()
+            or "too many requests" in message.lower()):
         return "YouTube rate limit (too many requests)"
     if "confirm your age" in message.lower():
         return "Age-restricted video (needs a signed-in account)"
@@ -535,7 +587,8 @@ if __name__ == '__main__':
         title = playlistName
     elif args.songs:
         # Split the comma-separated songs into a list and strip any extra whitespace
-        listPlayList = [{"song": s.strip(), "title": None, "queries": [s.strip()], "fileName": None, "duration": None}
+        listPlayList = [{"song": s.strip(), "title": None, "artists": None, "queries": [s.strip()],
+                         "fileName": None, "duration": None}
                         for s in args.songs.split(',') if s.strip()]
         skipped = 0
         title = ""

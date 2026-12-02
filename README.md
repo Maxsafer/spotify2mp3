@@ -11,6 +11,7 @@ Download Spotify playlists as .mp3 from YouTube.
 <ul>- joblib </ul>
 <ul>- yt-dlp </ul>
 <ul>- yt-dlp-ejs </ul>
+<ul>- ytmusicapi </ul>
 <ul>- requests </ul>
 <ul>- flask </ul>
 
