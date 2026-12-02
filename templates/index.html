@@ -132,6 +132,7 @@
         <h5 class="mb-0 me-auto text-truncate" id="progressTitle">Download</h5>
         <span class="small text-muted" id="progressElapsed"></span>
         <span class="badge rounded-pill" id="progressState"></span>
+        <button type="button" class="btn btn-sm btn-outline-danger d-none" id="cancelBtn">Cancel</button>
       </div>
       <div class="card-body">
         <div class="small text-muted" id="progressFolder"></div>
@@ -275,6 +276,9 @@
       } else if (running) {
         state.className = "badge rounded-pill text-bg-primary";
         state.innerHTML = '<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Downloading';
+      } else if (d.cancelled) {
+        state.className = "badge rounded-pill text-bg-secondary";
+        state.textContent = "Cancelled";
       } else if (d.error) {
         state.className = "badge rounded-pill text-bg-danger";
         state.textContent = "Stopped";
@@ -286,6 +290,8 @@
       let folderText = d.folder ? `Saving to ${d.folder}` : "";
       if (d.skipped) folderText += ` · ${d.skipped} already there (skipped)`;
       $("progressFolder").textContent = folderText;
+      $("cancelBtn").classList.toggle("d-none", !running);
+      if (!running) $("cancelBtn").disabled = false;
       $("progressHint").textContent = running
         ? "You can close this tab. The download keeps running, and you'll see it here when you come back."
         : "";
@@ -317,8 +323,13 @@
 
       // Final summary
       const doneBox = $("progressDone");
-      if (running || d.error) {
+      if (running || (d.error && !d.cancelled)) {
         doneBox.className = "alert d-none";
+      } else if (d.cancelled) {
+        doneBox.className = "alert alert-secondary";
+        doneBox.textContent = `Cancelled after ${formatDuration(d.elapsed || 0)}: ${ok} downloaded`
+          + (bad ? `, ${bad} didn't` : "") + ". Songs already downloaded are kept"
+          + (d.title ? "; run the playlist again to continue where it stopped." : ".");
       } else {
         const took = `Finished in ${formatDuration(d.elapsed || 0)}`;
         if (!total) {
@@ -387,6 +398,22 @@
         showPageAlert("Error: " + error);
       }
     }
+
+    $("cancelBtn").addEventListener("click", async () => {
+      if (!confirm("Cancel this download? Songs already downloaded are kept.")) return;
+      $("cancelBtn").disabled = true;
+      try {
+        const res = await fetch("/cancel", { method: "POST" });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          showPageAlert(data.error || `Error ${res.status}`);
+        }
+      } catch (error) {
+        showPageAlert("Error: " + error);
+      }
+      lastListKey = "";
+      poll();
+    });
 
     document.querySelectorAll("#filterButtons button").forEach(button => {
       button.addEventListener("click", () => {

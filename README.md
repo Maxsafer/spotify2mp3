@@ -62,7 +62,7 @@ flask run
 ```
 <img width="1316" height="487" alt="image" src="https://github.com/user-attachments/assets/2d5d81ed-a5fc-416a-85db-a8ae4db31ef7" />
 
-Progress is shown live while downloading. The download keeps running if you close the tab; reopen the page to see it.
+Progress is shown live while downloading. The download keeps running if you close the tab; reopen the page to see it. "Cancel" stops it right away: songs already downloaded are kept, and unfinished files are removed.
 
 ------------------
 <h3> 4. Possible errors </h3>

@@ -36,6 +36,9 @@ MAX_LENGTH_DIFFERENCE = 60
 # How many title-matching YouTube Music results to look up the length of
 MAX_LENGTH_CHECKS = 2
 
+# Marker in the names of files still being downloaded/converted ("Song.incomplete.mp3")
+INCOMPLETE = ".incomplete"
+
 # How many songs are downloaded at the same time (--parallel). Too many at once
 # makes YouTube block the connection with a bot check.
 DEFAULT_PARALLEL = 8
@@ -344,13 +347,28 @@ def find_video(track):
         return None, "No video of this song in the YouTube search results"
     return None, "No video in the YouTube search results"
 
+def clean_incomplete(folder):
+    # Remove files left by a download that was cancelled or crashed (see INCOMPLETE)
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return
+    for name in names:
+        if INCOMPLETE + "." in name:
+            try:
+                os.remove(os.path.join(folder, name))
+            except OSError:
+                pass
+
 def download_audio(url, folder, fileName, maxFileSize, playerClient, highQuality=False):
     # Name the file after the Spotify track when known (so it can be skipped next time),
     # otherwise after the YouTube video title. '%' must be escaped in yt-dlp templates.
+    # Everything is written as "<name>.incomplete.*" and renamed to "<name>.mp3" only when
+    # finished, so a cancelled or crashed download never looks like a finished song.
     if fileName:
-        outtmpl = os.path.join(folder, fileName.replace('%', '%%') + '.%(ext)s')
+        outtmpl = os.path.join(folder, (fileName + INCOMPLETE).replace('%', '%%') + '.%(ext)s')
     else:
-        outtmpl = os.path.join(folder, '%(title)s.%(ext)s')
+        outtmpl = os.path.join(folder, '%(title)s' + INCOMPLETE + '.%(ext)s')
 
     # Remember the partial files this attempt writes, so a failed attempt can clean them up
     partials = set()
@@ -383,7 +401,7 @@ def download_audio(url, folder, fileName, maxFileSize, playerClient, highQuality
     try:
         with YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(url, download=True)
-            mp3Path = os.path.splitext(ydl.prepare_filename(info))[0] + '.mp3'
+            incompletePath = os.path.splitext(ydl.prepare_filename(info))[0] + '.mp3'
     finally:
         for partial in partials:
             if partial.endswith('.part') and os.path.exists(partial):
@@ -393,7 +411,12 @@ def download_audio(url, folder, fileName, maxFileSize, playerClient, highQuality
                     pass
 
     # yt-dlp doesn't raise when it skips a file for being too big, so check the result
-    if os.path.exists(mp3Path):
+    if os.path.exists(incompletePath):
+        base = os.path.splitext(incompletePath)[0]
+        if base.endswith(INCOMPLETE):
+            base = base[:-len(INCOMPLETE)]
+        mp3Path = base + '.mp3'
+        os.replace(incompletePath, mp3Path)
         return "downloaded", os.path.basename(mp3Path)
     size = info.get('filesize') or info.get('filesize_approx')
     if size and size > maxBytes:
@@ -595,6 +618,9 @@ if __name__ == '__main__':
     else:
         print("Please provide either a Spotify playlist ID with --playlist or a comma-separated list of songs with --songs")
         exit(1)
+
+    # Leftovers of a cancelled or crashed run
+    clean_incomplete(outFolder)
 
     write_log(logFile, "start", title,
               f"{len(listPlayList)} to download, {skipped} already downloaded, saving to {outFolder}")

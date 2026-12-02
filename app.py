@@ -1,6 +1,7 @@
 from flask import Flask, request, jsonify, render_template
 import csv
 import io
+import signal
 import subprocess
 import sys
 import threading
@@ -15,8 +16,11 @@ MUSIC_FOLDER = "./songs"
 LOG_FILE = os.path.join(MUSIC_FOLDER, "songsLog.csv")
 MAIN_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "main.py")
 
+# Same marker as INCOMPLETE in main.py: files still being downloaded ("Song.incomplete.mp3")
+INCOMPLETE = ".incomplete"
+
 # The download that is running (or last ran). Only one runs at a time.
-job = {"proc": None, "started": None, "finished": None}
+job = {"proc": None, "started": None, "finished": None, "cancelled": False}
 job_lock = threading.Lock()
 
 def extract_playlist_id(input_str):
@@ -39,6 +43,56 @@ def read_log():
     # Ignore a row that main.py may be halfway through writing
     text = text[: text.rfind("\n") + 1]
     return list(csv.DictReader(io.StringIO(text)))
+
+def parse_start(rows):
+    """(total, skipped, folder) from the run's start row, or (None, None, "")."""
+    start = next((r for r in rows if r.get("status") == "start"), None)
+    match = re.match(r"(\d+) to download, (\d+) already downloaded(?:, saving to (.*))?$",
+                     (start or {}).get("detail") or "")
+    if not match:
+        return None, None, ""
+    return int(match[1]), int(match[2]), match[3] or ""
+
+def kill_tree(proc):
+    """Stops main.py and everything it started (ffmpeg, the JavaScript runtime)."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)  # main.py runs in its own process group
+        except ProcessLookupError:
+            pass
+    try:
+        proc.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+
+def remove_incomplete_files(folder):
+    """Deletes unfinished downloads in the run's folder (only inside MUSIC_FOLDER)."""
+    if not folder:
+        return
+    root, target = os.path.realpath(MUSIC_FOLDER), os.path.realpath(folder)
+    if os.path.commonpath([root, target]) != root or not os.path.isdir(target):
+        return
+    for name in os.listdir(target):
+        if INCOMPLETE + "." in name:
+            try:
+                os.remove(os.path.join(target, name))
+            except OSError:
+                pass
+
+def append_log_row(status, detail):
+    """Adds a row to songsLog.csv after main.py has stopped (drops a half-written last row)."""
+    try:
+        with open(LOG_FILE, "r", encoding="utf-8-sig", newline="") as f:
+            text = f.read()
+    except FileNotFoundError:
+        text = ""
+    text = text[: text.rfind("\n") + 1] or "time,status,song,detail,link\r\n"
+    out = io.StringIO()
+    csv.writer(out).writerow([time.strftime("%Y-%m-%d %H:%M:%S"), status, "", detail, ""])
+    with open(LOG_FILE, "w", encoding="utf-8-sig", newline="") as f:
+        f.write(text + out.getvalue())
 
 # --- Flask Endpoints ---
 @app.route("/")
@@ -86,13 +140,27 @@ def download_item():
                 f"--maxfilesize={maxfilesize}",
                 f"--retries={retries}",
                 *(["--highquality"] if highquality else []),
-            ])
+            ], start_new_session=(os.name != "nt"))  # own process group, so Cancel can stop it all
         except Exception as e:
             return jsonify({"error": f"Error starting the download: {e}"}), 500
         job["started"] = time.time()
         job["finished"] = None
+        job["cancelled"] = False
 
     return jsonify({"started": True})
+
+@app.route("/cancel", methods=["POST"])
+def cancel():
+    with job_lock:
+        proc = job["proc"]
+        if proc is None or proc.poll() is not None:
+            return jsonify({"error": "No download is running."}), 409
+        job["cancelled"] = True
+        kill_tree(proc)
+        _, _, folder = parse_start(read_log())
+        remove_incomplete_files(folder)
+        append_log_row("cancelled", "Download cancelled")
+    return jsonify({"cancelled": True})
 
 @app.route("/progress")
 def progress():
@@ -107,21 +175,16 @@ def progress():
     rows = read_log()
     start = next((r for r in rows if r.get("status") == "start"), None)
     error = next((r.get("detail") for r in rows if r.get("status") == "error"), None)
-    results = [r for r in rows if r.get("status") not in ("start", "error", "pause", "resume")]
+    results = [r for r in rows
+               if r.get("status") not in ("start", "error", "pause", "resume", "cancelled")]
     # Downloads are paused (YouTube bot check) when the last pause/resume row is a pause
     pauses = [r for r in rows if r.get("status") in ("pause", "resume")]
     notice = pauses[-1].get("detail") if pauses and pauses[-1].get("status") == "pause" else None
+    cancelled = job["cancelled"] or any(r.get("status") == "cancelled" for r in rows)
 
-    total = skipped = None
-    folder = ""
-    if start:
-        match = re.match(r"(\d+) to download, (\d+) already downloaded(?:, saving to (.*))?$",
-                         start.get("detail") or "")
-        if match:
-            total, skipped = int(match[1]), int(match[2])
-            folder = match[3] or ""
+    total, skipped, folder = parse_start(rows)
 
-    if exit_code not in (None, 0) and not error:
+    if exit_code not in (None, 0) and not error and not cancelled:
         error = (f"The downloader stopped unexpectedly (exit code {exit_code}). "
                  "Check the server console for details.")
 
@@ -135,6 +198,7 @@ def progress():
         "results": results,
         "error": error,
         "notice": notice if exit_code is None else None,
+        "cancelled": bool(cancelled) and exit_code is not None,
     })
 
 if __name__ == "__main__":
