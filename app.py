@@ -104,11 +104,21 @@ def download_item():
     data = request.get_json(silent=True) or {}
     mode = data.get("mode")
     query = (data.get("query") or "").strip()
+    def number(key, default):
+        value = data.get(key)
+        return default if value in (None, "") else int(value)
     try:
-        maxfilesize = int(data.get("maxfilesize") or 20)
-        retries = int(data.get("retries") if data.get("retries") not in (None, "") else 3)
+        maxfilesize = number("maxfilesize", 20)
+        retries = number("retries", 3)
+        parallel = number("parallel", 8)
     except (TypeError, ValueError):
-        return jsonify({"error": "Max file size and retries must be numbers."}), 400
+        return jsonify({"error": "Max file size, retries and parallel downloads must be whole numbers."}), 400
+    if maxfilesize < 1:
+        return jsonify({"error": "Max file size must be at least 1 MB."}), 400
+    if not 0 <= retries <= 10:
+        return jsonify({"error": "Retries per song must be between 0 and 10."}), 400
+    if not 1 <= parallel <= 16:
+        return jsonify({"error": "Parallel downloads must be between 1 and 16."}), 400
 
     highquality = data.get("highquality") is True
 
@@ -139,6 +149,7 @@ def download_item():
                 f"--folder={MUSIC_FOLDER}",
                 f"--maxfilesize={maxfilesize}",
                 f"--retries={retries}",
+                f"--parallel={parallel}",
                 *(["--highquality"] if highquality else []),
             ], start_new_session=(os.name != "nt"))  # own process group, so Cancel can stop it all
         except Exception as e:

@@ -60,9 +60,15 @@ python main.py --songs "Daft Punk - One More Time, Radiohead - Creep" --folder .
 ```
 flask run
 ```
-<img width="1316" height="487" alt="image" src="https://github.com/user-attachments/assets/2d5d81ed-a5fc-416a-85db-a8ae4db31ef7" />
+<img width="1317" alt="Web UI: forms to download songs by name or a Spotify playlist, with the Settings card collapsed" src="docs/images/web-ui.jpg" />
+
+The Settings card (max file size, retries, "High quality MP3" and, under Advanced, parallel downloads) applies to both downloads and is remembered in your browser. It starts collapsed and shows a summary of the current settings; click it to change them.
+
+<img width="1319" alt="Web UI with the Settings card open: max file size, retries, high quality MP3 and parallel downloads" src="docs/images/web-ui-settings.jpg" />
 
 Progress is shown live while downloading. The download keeps running if you close the tab; reopen the page to see it. "Cancel" stops it right away: songs already downloaded are kept, and unfinished files are removed.
+
+<img width="1318" alt="Web UI after a playlist download: progress bar, summary and the list of downloaded songs" src="docs/images/web-ui-progress.jpg" />
 
 ------------------
 <h3> 4. Possible errors </h3>

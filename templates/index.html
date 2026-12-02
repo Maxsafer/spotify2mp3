@@ -17,6 +17,8 @@
     #resultList { max-height: 60vh; overflow-y: auto; }
     .status-badge { min-width: 6.5rem; }
     .min-w-0 { min-width: 0; }
+    .settings-toggle .chevron { display: inline-block; transition: transform .15s; }
+    .settings-toggle[aria-expanded="true"] .chevron { transform: rotate(90deg); }
   </style>
 </head>
 <body class="bg-light">
@@ -54,26 +56,6 @@
               <div class="form-text">Paste multiple titles — one per line — to download in batch.</div>
             </div>
 
-            <div class="row g-2 mb-3">
-              <div class="col-6">
-                <label for="maxFilesize" class="form-label">Max file size</label>
-                <div class="input-group">
-                  <input type="number" class="form-control" id="maxFilesize" value="20" min="1" />
-                  <span class="input-group-text">MB</span>
-                </div>
-              </div>
-              <div class="col-6">
-                <label for="retriesSongs" class="form-label">Retries per song</label>
-                <input type="number" class="form-control" id="retriesSongs" value="3" min="0" max="10" />
-              </div>
-            </div>
-
-            <div class="form-check mb-3">
-              <input class="form-check-input" type="checkbox" id="hqSongs" />
-              <label class="form-check-label" for="hqSongs">High quality MP3</label>
-              <div class="form-text">About 245 kbps instead of 128 kbps. Files are about twice as big.</div>
-            </div>
-
             <div class="d-grid">
               <button class="btn btn-primary download-btn" id="downloadSongBtn">
                 Download Song(s)
@@ -96,26 +78,6 @@
               <div class="form-text">Provide a Spotify playlist ID (or URL). Songs already in the playlist's folder are skipped.</div>
             </div>
 
-            <div class="row g-2 mb-3">
-              <div class="col-6">
-                <label for="maxFilesizePlaylist" class="form-label">Max file size</label>
-                <div class="input-group">
-                  <input type="number" class="form-control" id="maxFilesizePlaylist" value="20" min="1" />
-                  <span class="input-group-text">MB</span>
-                </div>
-              </div>
-              <div class="col-6">
-                <label for="retriesPlaylist" class="form-label">Retries per song</label>
-                <input type="number" class="form-control" id="retriesPlaylist" value="3" min="0" max="10" />
-              </div>
-            </div>
-
-            <div class="form-check mb-3">
-              <input class="form-check-input" type="checkbox" id="hqPlaylist" />
-              <label class="form-check-label" for="hqPlaylist">High quality MP3</label>
-              <div class="form-text">About 245 kbps instead of 128 kbps. Files are about twice as big. Songs already in the folder are kept as they are.</div>
-            </div>
-
             <div class="d-grid">
               <button class="btn btn-success download-btn" id="downloadPlaylistBtn">
                 Download Spotify Playlist
@@ -123,6 +85,60 @@
             </div>
           </div>
         </div>
+      </div>
+    </div>
+
+    <!-- Settings: shared by both downloads and remembered in this browser -->
+    <div class="card shadow-sm mt-4">
+      <div class="card-header p-0 border-0">
+        <button type="button" class="btn w-100 text-start d-flex align-items-center gap-2 px-3 py-2 settings-toggle"
+                data-bs-toggle="collapse" data-bs-target="#settingsBody" aria-expanded="false" aria-controls="settingsBody">
+          <span class="chevron" aria-hidden="true">&#9656;</span>
+          <span class="fw-semibold">Settings</span>
+          <span class="small text-muted ms-auto text-truncate" id="settingsSummary"></span>
+        </button>
+      </div>
+      <div class="collapse" id="settingsBody">
+      <div class="card-body border-top">
+        <div class="row g-3">
+          <div class="col-12 col-sm-6 col-lg-3">
+            <label for="maxFilesize" class="form-label">Max file size</label>
+            <div class="input-group">
+              <input type="number" class="form-control setting" id="maxFilesize" min="1" />
+              <span class="input-group-text">MB</span>
+            </div>
+          </div>
+          <div class="col-12 col-sm-6 col-lg-3">
+            <label for="retries" class="form-label">Retries per song</label>
+            <input type="number" class="form-control setting" id="retries" min="0" max="10" />
+          </div>
+          <div class="col-12 col-lg-6">
+            <div class="form-check mt-lg-4 pt-lg-2">
+              <input class="form-check-input setting" type="checkbox" id="highQuality" />
+              <label class="form-check-label" for="highQuality">High quality MP3</label>
+              <div class="form-text">About 245 kbps instead of 128 kbps; files are about twice as big. Songs already in a playlist's folder are kept as they are.</div>
+            </div>
+          </div>
+        </div>
+
+        <a class="small d-inline-block mt-3" data-bs-toggle="collapse" href="#advancedSettings" role="button"
+           aria-expanded="false" aria-controls="advancedSettings" id="advancedToggle">Advanced</a>
+        <div class="collapse" id="advancedSettings">
+          <div class="row g-3 pt-2">
+            <div class="col-12 col-sm-6 col-lg-3">
+              <label for="parallel" class="form-label">Parallel downloads</label>
+              <input type="number" class="form-control setting" id="parallel" min="1" max="16" />
+            </div>
+            <div class="col-12 col-sm-6 col-lg-9 d-flex align-items-end">
+              <div class="form-text">How many songs download at the same time (1–16). Higher is faster, but YouTube may block your connection; lower it if you get bot checks.</div>
+            </div>
+          </div>
+        </div>
+        <div class="d-flex align-items-center mt-2">
+          <div class="form-text me-auto">These settings apply to both downloads and are remembered in this browser.</div>
+          <button type="button" class="btn btn-sm btn-link text-decoration-none" id="resetSettingsBtn">Reset to defaults</button>
+        </div>
+      </div>
       </div>
     </div>
 
@@ -335,11 +351,11 @@
         if (!total) {
           doneBox.className = "alert alert-success";
           doneBox.textContent = d.skipped
-            ? `${took}. Nothing new: all ${d.skipped} songs are already in the folder.`
+            ? `${took}. Nothing new: ${d.skipped === 1 ? "the song is" : `all ${d.skipped} songs are`} already in the folder.`
             : `${took}. Nothing to download.`;
         } else if (!bad) {
           doneBox.className = "alert alert-success";
-          doneBox.textContent = `${took}. All ${ok} songs downloaded.`;
+          doneBox.textContent = ok === 1 ? `${took}. 1 song downloaded.` : `${took}. All ${ok} songs downloaded.`;
         } else {
           doneBox.className = "alert alert-warning";
           doneBox.textContent = `${took}: ${ok} downloaded, ${bad} didn't.`
@@ -372,14 +388,94 @@
       }
     }
 
-    async function downloadItem(mode, query, maxFilesize, retries, highQuality) {
+    // --- Settings: shared by both downloads, remembered in this browser ---
+    const DEFAULT_SETTINGS = { maxfilesize: 20, retries: 3, highquality: false, parallel: 8 };
+    const SETTINGS_KEY = "downloaderSettings";
+
+    function readSettings() {
+      return {
+        maxfilesize: $("maxFilesize").value,
+        retries: $("retries").value,
+        highquality: $("highQuality").checked,
+        parallel: $("parallel").value,
+      };
+    }
+
+    function fillSettings(s) {
+      $("maxFilesize").value = s.maxfilesize;
+      $("retries").value = s.retries;
+      $("highQuality").checked = s.highquality === true;
+      $("parallel").value = s.parallel;
+    }
+
+    function updateSettingsSummary() {
+      // Shown in the collapsed Settings header, so the current choices are visible without opening it
+      const s = readSettings();
+      $("settingsSummary").textContent = [
+        `${s.maxfilesize} MB max`,
+        `${s.retries} ${String(s.retries) === "1" ? "retry" : "retries"}`,
+        s.highquality ? "High quality" : "Standard quality",
+        `${s.parallel} at a time`,
+      ].join(" · ");
+    }
+
+    function saveSettings() {
+      updateSettingsSummary();
+      try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(readSettings())); } catch (e) { /* not available */ }
+    }
+
+    function loadSettings() {
+      let saved = {};
+      try { saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}") || {}; } catch (e) { saved = {}; }
+      const s = { ...DEFAULT_SETTINGS, ...saved };
+      fillSettings(s);
+      updateSettingsSummary();
+      // Show the advanced section when it holds a non-default value, so it isn't forgotten
+      if (String(s.parallel) !== String(DEFAULT_SETTINGS.parallel)) {
+        $("advancedSettings").classList.add("show");
+        $("advancedToggle").setAttribute("aria-expanded", "true");
+      }
+    }
+
+    function checkSettings(s) {
+      const whole = (value, min, max) => /^\d+$/.test(String(value).trim())
+        && Number(value) >= min && (max === undefined || Number(value) <= max);
+      if (!whole(s.maxfilesize, 1)) return "Max file size must be a whole number of MB (1 or more).";
+      if (!whole(s.retries, 0, 10)) return "Retries per song must be between 0 and 10.";
+      if (!whole(s.parallel, 1, 16)) return "Parallel downloads must be between 1 and 16.";
+      return null;
+    }
+
+    document.querySelectorAll(".setting").forEach(el => {
+      el.addEventListener("change", saveSettings);
+      el.addEventListener("input", updateSettingsSummary);
+    });
+    $("resetSettingsBtn").addEventListener("click", () => {
+      fillSettings(DEFAULT_SETTINGS);
+      updateSettingsSummary();
+      try { localStorage.removeItem(SETTINGS_KEY); } catch (e) { /* not available */ }
+    });
+    loadSettings();
+
+    async function downloadItem(mode, query) {
+      const settings = readSettings();
+      const problem = checkSettings(settings);
+      if (problem) {
+        showPageAlert(problem);
+        bootstrap.Collapse.getOrCreateInstance($("settingsBody"), { toggle: false }).show();  // show the field to fix
+        return;
+      }
       hidePageAlert();
       setBusy(true);
       try {
         const res = await fetch("/download_item", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mode: mode, query: query, maxfilesize: maxFilesize, retries: retries, highquality: highQuality })
+          body: JSON.stringify({
+            mode: mode, query: query,
+            maxfilesize: Number(settings.maxfilesize), retries: Number(settings.retries),
+            highquality: settings.highquality, parallel: Number(settings.parallel),
+          })
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
@@ -428,7 +524,7 @@
       if (!song.trim()) {
         return alert("Please enter at least one song name");
       }
-      downloadItem("song", song, $("maxFilesize").value, $("retriesSongs").value, $("hqSongs").checked);
+      downloadItem("song", song);
     });
 
     $("downloadPlaylistBtn").addEventListener("click", function() {
@@ -436,7 +532,7 @@
       if (!playlist.trim()) {
         return alert("Please enter a playlist ID");
       }
-      downloadItem("playlist", playlist, $("maxFilesizePlaylist").value, $("retriesPlaylist").value, $("hqPlaylist").checked);
+      downloadItem("playlist", playlist);
     });
 
     // Show a download that's running (or just finished) when the page is opened
